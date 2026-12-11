@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MEDITrace Prototype</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f8fafc; color: #1e293b; margin: 0; padding: 16px; }
+    header { background: #0f2942; color: #fff; padding: 14px; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    button { cursor: pointer; border: none; border-radius: 6px; padding: 8px 12px; font-weight: 600; }
+    .tab-btn { background: #1e3a5f; color: #e2e8f0; }
+    .tab-btn.active { background: #0d9488; color: #fff; }
+    .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; margin-top: 12px; }
+    .alert { background: #fef2f2; border-left: 4px solid #dc2626; color: #991b1b; padding: 10px; border-radius: 6px; margin-top: 12px; font-size: 13px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #ccfbf1; color: #0f766e; }
+    .badge.warn { background: #fef3c7; color: #92400e; }
+    .med { border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px; margin-top: 8px; }
+    input, select { padding: 8px; border: 1px solid #94a3b8; border-radius: 6px; margin: 6px 0 10px; width: 100%; box-sizing: border-box; }
+    .primary { background: #0d9488; color: #fff; }
+    .hidden { display: none; }
+    #msg { margin-top: 10px; padding: 10px; background: #0f2942; color: #fff; border-radius: 6px; font-size: 13px; display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>MEDITrace</strong> — Your Medication. Your History. Your Health.</div>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="showTab('patient', this)">Patient</button>
+      <button class="tab-btn" onclick="showTab('pharmacy', this)">Pharmacy / PPMV</button>
+      <button class="tab-btn" onclick="showTab('doctor', this)">Clinician</button>
+      <button class="tab-btn" onclick="showTab('admin', this)">Compliance</button>
+    </div>
+  </header>
+
+  <div id="msg"></div>
+
+  <div id="tab-patient" class="card">
+    <label>Active Profile (Self vs. Verified Dependent)</label>
+    <select id="profSelect" onchange="switchProfile()">
+      <option value="SELF">Amina Bello (Self • MT-NG-84920)</option>
+      <option value="CHILD">Zara Bello (Age 6 • Dependent • MT-NG-84921)</option>
+    </select>
+    <div id="allergyBox" class="alert"><strong>Allergy: Penicillin</strong> — Severe Urticaria (Clinician Verified)</div>
+    <h3 style="margin-top:14px;">Medication Timeline</h3>
+    <div id="medList"></div>
+    <h4 style="margin-top:14px;">Add Patient / Caregiver-Reported Med (Unverified)</h4>
+    <input id="newMedName" placeholder="Medicine name (e.g., Ibuprofen 400mg)" />
+    <button class="primary" onclick="addSelfMed()">Add Unverified Entry</button>
+  </div>
+
+  <div id="tab-pharmacy" class="card hidden">
+    <h3>Pharmacy / Authorized Medicine Outlet</h3>
+    <label>Facility Category</label>
+    <select id="facCat" onchange="checkScope()">
+      <option value="PHARMACY">Community Pharmacy (POM + OTC)</option>
+      <option value="PPMV">Authorized Outlet / PPMV (OTC Only — POM Locked)</option>
+    </select>
+    <div id="scopeWarn" class="alert hidden">PCN Scope Gate: PPMV outlets cannot dispense Prescription-Only Medicines (POM).</div>
+    <label>Medicine</label>
+    <select id="rxMed">
+      <option value="Lisinopril 10mg [POM]">Lisinopril 10mg [POM]</option>
+      <option value="Paracetamol 500mg [OTC]">Paracetamol 500mg [OTC]</option>
+    </select>
+    <label>Dispensing Outcome</label>
+    <select id="rxOut">
+      <option>Full Quantity Supplied</option>
+      <option>Partial Fill (Cost constraint)</option>
+      <option>Non-Dispensing Intervention</option>
+    </select>
+    <button class="primary" onclick="saveRx()">Save Encounter</button>
+  </div>
+
+  <div id="tab-doctor" class="card hidden">
+    <h3>Clinician Reconciliation</h3>
+    <label>Share Token or SMS OTP Code</label>
+    <input id="docToken" value="TRK-9921" />
+    <button class="primary" onclick="notify('Authorized access logged (Token: ' + document.getElementById('docToken').value + ').')">Verify Access</button>
+    <div id="docMeds" style="margin-top:12px;"></div>
+  </div>
+
+  <div id="tab-admin" class="card hidden">
+    <h3>Facility Verification Queue (PCN / NDPA)</h3>
+    <div class="med">
+      <strong>Oluwaseun Medicine Store (PPMV)</strong> — Licence: PCN/PPMV/LAG/1192
+      <div style="margin-top:6px;"><button class="primary" onclick="this.parentElement.innerHTML='<span class=badge>Approved & Scoped</span>'">Approve Facility</button></div>
+    </div>
+  </div>
+
+  <script>
+    const data = {
+      SELF: {
+        allergy: "<strong>Allergy: Penicillin</strong> — Severe Urticaria (Clinician Verified)",
+        meds: [
+          { name: "Amlodipine 5mg Tablets", dir: "1 tablet daily in morning", src: "DISPENSED" },
+          { name: "Ibuprofen 400mg Tablets", dir: "Directions not recorded", src: "REPORTED" }
+        ]
+      },
+      CHILD: {
+        allergy: "<strong>No Known Drug Allergies Recorded</strong> (Dependent Profile)",
+        meds: [
+          { name: "Artemether/Lumefantrine 20/120mg", dir: "2 tablets twice daily x 3 days", src: "DISPENSED" },
+          { name: "Paracetamol Syrup 120mg/5ml", dir: "7.5ml if fever > 38°C", src: "REPORTED" }
+        ]
+      }
+    };
+    let cur = "SELF";
+
+    function notify(text) {
+      const m = document.getElementById("msg");
+      m.textContent = text;
+      m.style.display = "block";
+      setTimeout(() => m.style.display = "none", 3000);
+    }
+
+    function showTab(name, btn) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      ["patient", "pharmacy", "doctor", "admin"].forEach(t => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
+      });
+      renderMeds();
+    }
+
+    function switchProfile() {
+      cur = document.getElementById("profSelect").value;
+      document.getElementById("allergyBox").innerHTML = data[cur].allergy;
+      renderMeds();
+    }
+
+    function renderMeds() {
+      const list = data[cur].meds;
+      document.getElementById("medList").innerHTML = list.map(m => `
+        <div class="med">
+          <strong>${m.name}</strong> <span class="badge ${m.src === 'DISPENSED' ? '' : 'warn'}">${m.src}</span>
+          <div style="font-size:13px;color:#475569;margin-top:4px;">${m.dir}</div>
+        </div>
+      `).join("");
+
+      document.getElementById("docMeds").innerHTML = list.map(m => `
+        <div class="med">
+          <strong>${m.name}</strong> (${m.src}) —
+          <select style="width:auto;display:inline-block;margin:0;"><option>Continue</option><option>Change</option><option>Stop</option><option>Uncertain</option></select>
+        </div>
+      `).join("");
+    }
+
+    function addSelfMed() {
+      const val = document.getElementById("newMedName").value.trim();
+      if (!val) return notify("Enter a medicine name first.");
+      data[cur].meds.unshift({ name: val, dir: "Directions not recorded", src: "REPORTED" });
+      document.getElementById("newMedName").value = "";
+      renderMeds();
+      notify("Added as unverified patient/caregiver-reported entry.");
+    }
+
+    function checkScope() {
+      document.getElementById("scopeWarn").classList.toggle("hidden", document.getElementById("facCat").value !== "PPMV");
+    }
+
+    function saveRx() {
+      const cat = document.getElementById("facCat").value;
+      const med = document.getElementById("rxMed").value;
+      if (cat === "PPMV" && med.includes("[POM")) return notify("Blocked: PPMV cannot dispense POM.");
+      data[cur].meds.unshift({ name: med, dir: document.getElementById("rxOut").value, src: "DISPENSED" });
+      renderMeds();
+      notify("Encounter saved and added to timeline.");
+    }
+
+    renderMeds();
+  </script>
+</body>
+</html>
